@@ -78,8 +78,9 @@ class CumulativeTrainer(object):
         return closs
 
     def serialize(self, epoch, output_path):
-        output_path.mkdir(exist_ok=True)
-        torch.save(self.model.state_dict(), output_path / f'{self.local_rank}.{epoch}.pkl')
+        if self.local_rank in {None,0}:
+            output_path.mkdir(exist_ok=True)
+            torch.save(self.model.state_dict(), output_path / f'{epoch}.pkl')
 
     def train_epoch(self, method, train_dataset, train_collate_fn, batch_size, epoch, optimizer, scheduler=None):
         self.model.train()

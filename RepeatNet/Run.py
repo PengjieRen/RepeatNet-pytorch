@@ -58,31 +58,37 @@ def infer(args):
     valid_dataset = RepeatNetDataset(args.data_path / 'demo.valid')
     test_dataset = RepeatNetDataset(args.data_path / 'demo.test')
 
-    for i in range(epoches):
+    model_path = args.output_path / 'model'
+    if not model_path.is_dir():
+        raise ValueError(f"Model path not found: {model_path}\nRun 'train' mode first.")
+
+    result_path = args.output_path / 'result'
+    result_path.mkdir(exist_ok=True)
+
+    for model_pkl in sorted(model_path.glob('*.pkl'), key=lambda x: int(x.stem)):
+        i = int(model_pkl.stem)
         print('epoch', i)
-        file = args.output_path / f'model{i}.pkl'
 
-        if not os.path.exists(file):
-            model = RepeatNet(embedding_size, hidden_size, item_vocab_size)
-            model.load_state_dict(torch.load(file, map_location='cpu'))
-            trainer = CumulativeTrainer(model, None, None, args.local_rank, 4)
+        model = RepeatNet(embedding_size, hidden_size, item_vocab_size)
+        model.load_state_dict(torch.load(model_pkl, map_location='cpu'))
+        trainer = CumulativeTrainer(model, None, None, args.local_rank, 4)
 
-            rs = trainer.predict('infer', valid_dataset, collate_fn, batch_size, i, args.output_path)
-            file = codecs.open(args.output_path / f'result{i}.{args.local_rank}.valid', mode='w', encoding='utf-8')
-            for data, output in rs:
-                scores, index=output
-                label=data['item_tgt']
-                for j in range(label.size(0)):
-                    file.write('[' + ','.join([str(id) for id in index[j, :50].tolist()]) + ']|[' + ','.join([str(id) for id in label[j].tolist()]) + ']' + os.linesep)
-            file.close()
-            rs = trainer.predict('infer', test_dataset, collate_fn, batch_size, i, args.output_path)
-            file = codecs.open(args.output_path / f'result{i}.{args.local_rank}.test', mode='w', encoding='utf-8')
-            for data, output in rs:
-                scores, index = output
-                label = data['item_tgt']
-                for j in range(label.size(0)):
-                    file.write('[' + ','.join([str(id) for id in index[j, :50].tolist()]) + ']|[' + ','.join([str(id) for id in label[j].tolist()]) + ']' + os.linesep)
-            file.close()
+        rs = trainer.predict('infer', valid_dataset, collate_fn, batch_size, i, args.output_path)
+        file = codecs.open(result_path / f'{i}.valid', mode='w', encoding='utf-8')
+        for data, output in rs:
+            scores, index=output
+            label=data['item_tgt']
+            for j in range(label.size(0)):
+                file.write('[' + ','.join([str(id) for id in index[j, :50].tolist()]) + ']|[' + ','.join([str(id) for id in label[j].tolist()]) + ']' + os.linesep)
+        file.close()
+        rs = trainer.predict('infer', test_dataset, collate_fn, batch_size, i, args.output_path)
+        file = codecs.open(result_path / f'{i}.test', mode='w', encoding='utf-8')
+        for data, output in rs:
+            scores, index = output
+            label = data['item_tgt']
+            for j in range(label.size(0)):
+                file.write('[' + ','.join([str(id) for id in index[j, :50].tolist()]) + ']|[' + ','.join([str(id) for id in label[j].tolist()]) + ']' + os.linesep)
+        file.close()
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
@@ -100,9 +106,7 @@ if __name__ == '__main__':
 
     if not isinstance(args.output_path, Path):
         args.output_path = Path(args.output_path)
-    if args.output_path.exists():
-        raise ValueError(f"Output directory exists: {args.output_path}")
-    args.output_path.mkdir()
+    args.output_path.mkdir(exist_ok=True)
 
     if torch.cuda.is_available():
         torch.distributed.init_process_group(backend='NCCL', init_method='env://')
